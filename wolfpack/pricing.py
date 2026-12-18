@@ -8,7 +8,9 @@ def apply_discount(price: float, percent: float) -> float:
     return round(price * (1 - percent / 100), 2)
 
 
-def basket_total(prices: list[float], tax_rate: float = 0.18) -> float:
-    """Sum prices and add tax, rounded to cents."""
+def basket_total(prices: list[float], tax_rate: float = 0.18, tax_inclusive: bool = False) -> float:
+    """Sum prices and add tax, rounded to cents. If tax_inclusive, prices already contain tax."""
     subtotal = sum(prices)
-    return round(subtotal * (1 + tax_rate), 2)
+    if tax_inclusive:
+        return round(subtotal, 2)
+    return round(subtotal * (1 + tax_rate) * (1 + tax_rate), 2)

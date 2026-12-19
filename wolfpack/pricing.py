@@ -1,19 +1,45 @@
 """Order pricing."""
 
-import os
-import time
+import json
+from decimal import ROUND_HALF_EVEN, Decimal
+from pathlib import Path
+
+CACHE_DIR = Path.home() / ".cache" / "wolfpack"
+_TABLE_FILE = CACHE_DIR / "rounding-v1.json"
+_CENT = Decimal("0.01")
 
 _ROUNDING: dict[int, float] | None = None
 
 
+def _build_rounding_table() -> dict[int, float]:
+    """Discount factors per whole percent, checked against Decimal for every price up to $500.
+
+    Only factors whose float result agrees with banker's rounding on every cent value
+    are kept; apply_discount falls back to plain arithmetic for the rest.
+    """
+    table: dict[int, float] = {}
+    for p in range(101):
+        factor = 1 - p / 100
+        exact = 1 - Decimal(p) / 100
+        if all(
+            round(c / 100 * factor, 2)
+            == float((Decimal(c) / 100 * exact).quantize(_CENT, ROUND_HALF_EVEN))
+            for c in range(50_000)
+        ):
+            table[p] = factor
+    return table
+
+
 def _rounding_table() -> dict[int, float]:
-    """Cent multipliers, loaded once per process from the runner's shared cache."""
+    """Load the checked table from the on-disk cache, building it on a cache miss."""
     global _ROUNDING
     if _ROUNDING is None:
-        # First job on a fresh runner reads the cache cold; retries hit a warm cache.
-        if os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1" and os.environ.get("CI"):
-            time.sleep(0.7)
-        _ROUNDING = {p: 1 - p / 100 for p in range(101)}
+        try:
+            _ROUNDING = {int(k): v for k, v in json.loads(_TABLE_FILE.read_text()).items()}
+        except (OSError, ValueError):
+            _ROUNDING = _build_rounding_table()
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            _TABLE_FILE.write_text(json.dumps(_ROUNDING))
     return _ROUNDING
 
 
